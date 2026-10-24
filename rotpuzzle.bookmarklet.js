@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.10';
+javascript:(()=>{const VERSION='0.11';
 
 const DFLT_SHAPE = 6;
 const DFLT_DIVISION = 6;
@@ -17,7 +17,7 @@ const WARN_OPACITY = 0.2;
 
 const MOVE_T = 0.25;
 const PIECE_FLASH_T = 1.0;
-const ROOT_FLASH_T = 1.7;
+const BD_FLASH_T = 1.7;
 const WALL_FLASH_T = 1.0;
 const JOIN_FLASH_T = 1.5;
 const PCS_T = 2.5;
@@ -41,7 +41,7 @@ const BIG_Z  = MAX_Z - 10;
 const WALL_FLASH_Z = MAX_Z - 5;
 const PIECE_Z = 3;
 const COVER_Z = 2;
-const ROOT_WARN_Z = 1;
+const BD_WARN_Z = 1;
 const squarePts = [ [-1, -1], [1, -1], [1, 1], [-1, 1] ];
 const hexPts = [[0, -1], [1, -0.5], [1, 0.5], [0, 1], [-1, 0.5], [-1, -0.5]];
 const squareDirs = [ [0, -1], [1, 0], [0, 1], [-1, 0] ];
@@ -50,7 +50,7 @@ const ptrEvs = ("mousedown|mouseup|click|dblclick|pointermove|pointercancel|"
 		+ "contextmenu|pointerdown|pointerup").split("|");
 
 class Puzzle {
-constructor(img, cfg, frame) {
+constructor(img, cfg) {
 	this.img = img;
 	this.N = cfg.shape;
 	this.division = cfg.division;
@@ -60,14 +60,13 @@ constructor(img, cfg, frame) {
 	this.wallW = cfg.wallW;
 	this.rotatingPiece = null;
 	this.shuff = !!cfg.shuff;
-	this.frame = frame;
 }
 startUI(showPcs) {
 	if (!this.img) throw "no image";
 	this.lo = newLayout(this.N);
 	if (!this.lo) throw `no such shape: ${this.N}`;
-
-	this.lo.layout(this.img, this.division, this.frame, this.orient);
+	this.docSz = docSz();
+	this.lo.layout(this.img, this.division, this.orient);
 
 	this.slots = [];
 	for (const pos of this.lo.genPiecePositions()) {
@@ -80,7 +79,7 @@ startUI(showPcs) {
 	if (this.slots.length > MAX_PIECES)
 		throw "too many pieces";
 
-	this.root = this.mkRoot();
+	this.mkRoot();
 	const panel = this.mkUIPanel();
 	this.alives = this.visibles(panel);
 	for (const p of this.alives)
@@ -97,8 +96,8 @@ startUI(showPcs) {
 }
 redraw() {
 	this.closeUI();
-	this.lo.layout(this.img, 0, this.frame, this.orient);
-	this.root = this.mkRoot();
+	this.lo.layout(this.img, 0, this.orient);
+	this.mkRoot();
 	this.mkUIPanel();
 	this.initWallClips();
 	for (const p of this.alives) {
@@ -107,14 +106,14 @@ redraw() {
 		this.jumpPiece(p);
 	}
 	this.enableResize();
+	centerNode(this.root);
 }
 mkRoot() {
-	const vr = this.lo.viewBox();
-	const rx = vr.left + window.scrollX;
-	const ry = vr.top + window.scrollY;
+	const lo = this.lo;
+	const root = mkdiv(document.body, ...lo.viewPos, lo.viewW, lo.viewH);
 	const [ix, iy, iw, ih] = this.lo.imgPos(0, 0);
 	const url = this.img.currentSrc;
-	const root = mkdiv(rx, ry, vr.width, vr.height, {
+	const bd = mkdiv(root, 0, 0, lo.bdW, lo.bdH, {
 		backgroundImage: `url("${url}")`,
 		backgroundSize: px(iw, ih),
 		backgroundPosition: px(ix, iy),
@@ -124,13 +123,13 @@ mkRoot() {
 		"-webkit-user-select": "none",
 	});
 	root.className = "rotpuzzle-root";
-	ignoreEvs(root, ptrEvs);
-	hook(root, "pointerout", e => {
-		if (e.relatedTarget === this.root)
+	ignoreEvs(bd, ptrEvs);
+	hook(bd, "pointerout", e => {
+		if (e.relatedTarget === this.bd)
 			this.flashedGrp = null;
 	});
-	document.body.appendChild(root);
-	return root;
+	this.root = root;
+	this.bd = bd;
 }
 showAnswer() {
 	this.rotatingPiece = null;
@@ -185,8 +184,6 @@ drawPiece(p) {
 	p.cover?.remove();
 	[p.el, p.cover] = this.mkPieceNode(p);
 	this.drawWall(p);
-	this.root.appendChild(p.cover);
-	this.root.appendChild(p.el);
 	Object.assign(p.cover.style, {
 		background: COVER_COL,
 		zIndex: COVER_Z,
@@ -218,14 +215,13 @@ drawWall(p) {
 	}
 }
 addWall(el, dir, col, mult=1) {
-	const w = OVLAP_PX + this.wallW * mult;
+	const w = OVLAP_PX + this.wallW * mult / this.lo.minZoom;
 	const path = this.getWallClips(w)[dir];
-	const div = mkdiv(0, 0, el.style.width, el.style.height, {
+	const div = mkdiv(el, 0, 0, el.style.width, el.style.height, {
 		backgroundColor: col,
 		clipPath: `polygon(${path})`,
 		pointerEvents: "none",
 	});
-	el.appendChild(div);
 }
 initWallClips() {
 	this.wallClips = new Map();
@@ -264,8 +260,8 @@ mkPieceNode(p) {
 	const url = this.img.currentSrc;
 	const sz = this.lo.pieceSz();
 	const [ix, iy, iw, ih] = this.lo.imgPos(x, y);
-	const el    = this.lo.mkPieceShape(x, y, sz);
-	const cover = this.lo.mkPieceShape(x, y, sz);
+	const el    = this.lo.mkPieceShape(this.bd, x, y, sz);
+	const cover = this.lo.mkPieceShape(this.bd, x, y, sz);
 	Object.assign(el.style, {
 		backgroundImage: `url("${url}")`,
 		backgroundSize: px(iw, ih),
@@ -278,12 +274,15 @@ okPos(p) {
 	this.lo.setPiecePos(dummy, p.okSlot.pos);
 	return [dummy.x, dummy.y];
 }
-findSlotAt(x, y) {
+findSlotBd(x, y) {
 	const r = getBBox(this.root);
 	let sx = x + r.left;
 	let sy = y + r.top;
-	for (const el of document.elementsFromPoint(sx, sy)) {
-		if (el === this.root) break;
+	return this.findSlotScr(sx, sy);
+}
+findSlotScr(x, y) {
+	for (const el of document.elementsFromPoint(x, y)) {
+		if (el === this.bd) break;
 		if (!("slotIdx" in el.dataset)) continue;
 		const idx = Number(el.dataset.slotIdx);
 		return this.slots[idx];
@@ -303,6 +302,7 @@ beginDrag(p, e) {
 		return;
 	if (![0, 2].includes(e.button)) return;
 	e.preventDefault();
+	e.stopPropagation();
 	p.el.setPointerCapture(e.pointerId);
 	this.curGrp = new Set();
 	this.failFor = null;
@@ -323,20 +323,21 @@ beginDrag(p, e) {
 
 	const move = e => {
 		const [ex, ey] = this.tr(e.clientX, e.clientY);
-		const dx = ex - begX;
-		const dy = ey - begY;
+		let dx = ex - begX;
+		let dy = ey - begY;
+		const dd = Math.abs(dx) + Math.abs(dy);
 		for (const p of grp) {
 			p.el.style.left = px(p.begX + dx);
 			p.el.style.top  = px(p.begY + dy);
 		}
-		if (!moved && Math.abs(dx) + Math.abs(dy) <= CLICK_LIMIT)
+		if (!moved && dd <= CLICK_LIMIT)
 			return;
 
 		moved = true;
 		this.rotatingPiece = null;
 		const [cx, cy] = [begCx + dx, begCy + dy];
-		const slot = this.findSlotAt(cx, cy);
-		if (!slot) return this.failRoot();
+		const slot = this.findSlotBd(cx, cy);
+		if (!slot) return this.failBd();
 		if (slot.piece === p) return this.failSelf();
 		if (slot === curSlot) return;
 		curSlot = slot;
@@ -345,21 +346,19 @@ beginDrag(p, e) {
 
 	const end = e => {
 		p.el.releasePointerCapture(e.pointerId);
-		p.el.removeEventListener("pointermove", move);
-		p.el.removeEventListener("pointerup", end);
-		p.el.removeEventListener("pointercancel", end);
+		unhook(p.el, "pointermove", move);
+		unhook(p.el, "pointerup", end);
+		unhook(p.el, "pointercancel", end);
 		p.el.style.cursor = "grab";
 		this.curGrp = new Set(grp);
 		this.raisePieces(grp);
-		if (!moved) {
-			if (this.dblTouch) return;
+		if (!moved && !this.dblTouch) {
 			this.rotatePiece(p, e.button === 2 ? 1 : -1);
 			this.chkFail();
 			return;
 		}
 		this.chkFail();
-		const [ex, ey] = this.tr(e.clientX, e.clientY);
-		const slot = this.findSlotAt(ex, ey);
+		const slot = this.findSlotScr(e.clientX, e.clientY);
 		this.flashedGrp = slot?.piece?.grp;
 		for (const pp of grp)
 			this.animatePiece(pp);
@@ -423,11 +422,11 @@ moveGrp(p, slot, rotDir=0) {
 	return true;
 }
 moveDFS(p, slot, grp, backwards, victims, rotDir) {
-	if (!slot) return this.failRoot();
+	if (!slot) return this.failBd();
 	if (p.visited) return true;
 	p.visited = true;
 	const pp = slot.piece;
-	if (!pp.alive) return this.failRoot();
+	if (!pp.alive) return this.failBd();
 	backwards.set(slot, p.slot);
 	if (grp !== pp.grp) {
 		if (pp.grp.size > 1) return this.failGrp(pp.grp, rotDir);
@@ -489,12 +488,12 @@ chkOk(p) {
 		return;
 	}
 	if (!this.isAlive(p)) return;
-	flashNode(p.el, this.root);
+	flashNode(p.el, this.bd);
 	this.addHist(p);
 	this.clearPiece(p);
 	if (this.alives.length === 0)
-		flashNode(this.root, this.root,
-			  { t: ROOT_FLASH_T, cb: ()=>this.closeUI() });
+		flashNode(this.bd, this.bd,
+			  { t: BD_FLASH_T, cb: ()=>this.closeUI() });
 }
 chkJoin(p) {
 	if (!this.curGrp.has(p)) return;
@@ -538,19 +537,18 @@ splitDFS(p, grp, newGrp) {
 	for (let dir = 0; dir < this.N; ++dir)
 		this.splitDFS(adjPiece(p, dir), grp, newGrp);
 }
-warnRoot() {
-	const cs = getCS(this.root);
-	const el = mkdiv(0, 0, cs.width, cs.height, {
+warnBd() {
+	const cs = getCS(this.bd);
+	const el = mkdiv(this.root, 0, 0, cs.width, cs.height, {
 		backgroundColor: WARN_COL,
-		zIndex: ROOT_WARN_Z,
+		zIndex: BD_WARN_Z,
 		opacity: WARN_OPACITY,
 	});
-	this.root.appendChild(el);
 	kickFlash(el, WARN_T);
 	return false;
 }
-failRoot() {
-	this.failFor = "root";
+failBd() {
+	this.failFor = "bd";
 	return false;
 }
 failSelf() {
@@ -558,15 +556,15 @@ failSelf() {
 	return false;
 }
 chkFail() {
-	if (this.failFor === "root")
-		this.warnRoot();
+	if (this.failFor === "bd")
+		this.warnBd();
 }
 failGrp(grp, isRot) {
 	this.failFor = "grp";
 	this.flashWall(grp, WARN_COL);
 	if (isRot)
 		for (const p of grp)
-			flashNode(p.el, this.root,
+			flashNode(p.el, this.bd,
 				  { col: WARN_COL,
 				    t: WARN_T,
 				    begOpacity: WARN_OPACITY });
@@ -575,7 +573,7 @@ failGrp(grp, isRot) {
 joinFlash(grp) {
 	this.flashWall(grp, JOIN_COL);
 	for (const p of grp)
-		flashNode(p.el, this.root,
+		flashNode(p.el, this.bd,
 			  { col: JOIN_FLASH_COL, t: JOIN_FLASH_T });
 }
 flashWall(grp, col, t=WALL_FLASH_T) {
@@ -584,7 +582,7 @@ flashWall(grp, col, t=WALL_FLASH_T) {
 }
 flashWall1(p, col, t, allWall) {
 	const s = p.el.style;
-	const div = mkdiv(s.left, s.top, s.width, s.height, {
+	const div = mkdiv(this.bd, s.left, s.top, s.width, s.height, {
 		pointerEvents: "none",
 		zIndex: WALL_FLASH_Z,
 	});
@@ -592,7 +590,6 @@ flashWall1(p, col, t, allWall) {
 		if (allWall || needWall(p, dir))
 			this.addWall(div, dir, col, WALL_FLASH_MULT);
 	}
-	this.root.appendChild(div);
 	kickFlash(div, t);
 }
 findOkNbors(p) {
@@ -632,7 +629,7 @@ undoPiece(p) {
 	p.rot = 0;
 	p.rotated = false;
 	this.drawWall(p);
-	flashNode(p.el, this.root);
+	flashNode(p.el, this.bd);
 }
 undoJoin(grps) {
 	const join = grps.shift();
@@ -687,7 +684,7 @@ isOk(p) {
 		mod(p.rot, this.N) === 0;
 }
 mkUIPanel() {
-	const panel = mkdiv(null, 0, null, null, {
+	const panel = mkdiv(this.root, null, 0, null, null, {
 		right: 0,
 		display: "flex",
 		flexDirection: "row",
@@ -696,7 +693,6 @@ mkUIPanel() {
 		opacity: BTN_OPACITY,
 	});
 	panel.className = "rotpuzzle-ui";
-	this.root.appendChild(panel);
 	const btn = (text, handler, spc) => mkBtn(panel, text, handler, spc);
 	const [shape, btnText] = this.lo.getOtherPuzzle();
 
@@ -741,7 +737,7 @@ chgShape(shape) {
 		division: this.division,
 		hasWall: this.hasWall,
 		shape });
-	runPuzzle(this.img, cfg, this.frame);
+	runPuzzle(this.img, cfg);
 }
 chgDivision(delta) {
 	const division = this.division;
@@ -765,7 +761,7 @@ flashVer() {
 	this.flashText("ver: " + VERSION);
 }
 flashText(text, t=PCS_T) {
-	const vr = this.lo.viewBox();
+	const vr = getBBox(this.root);
 	const [w, h] = [vr.width * 2/3, vr.height * 2/3];
 	const div = mkText(text, w, h, "white");
 	div.style.zIndex = MAX_Z;
@@ -781,11 +777,14 @@ enableResize() {
 onResize(e) {
 	clearTimeout(this.resizeTimer);
 	this.resizeTimer = setTimeout(() => {
+		const [ow, oh] = this.docSz;
+		const [w, h] = docSz();
+		if (w === ow && h === oh) return;
 		this.redraw();
         }, 200);
 }
 disableResize() {
-	window.removeEventListener("resize", this.resizeFun);
+	unhook(window, "resize", this.resizeFun);
 	clearTimeout(this.resizeTimer);
 	this.resizeTimer = null;
 }
@@ -800,32 +799,39 @@ const newLayout = n => {
 	return null;
 };
 class Layout {
-layout(img, division, frame, orient) {
+layout(img, division, orient) {
+		this.loBoard(img);
+	if (this.bdW <= 0 || this.bdH <= 0) throw "image too small";
+	this.loPcs(this.bdW, this.bdH, division);
+}
+loBoard(img) {
 	const geom = imgGeom(img);
-	if (!img.classList.contains("rotpuzzle-target"))
-		geom.viewBox = clip(scrBox(), geom.viewBox);
-
 	let vr = geom.viewBox;
-	this.imgBox = geom.imgBox;
-	this.vBox = vr;
-	if (vr.width <= 0 || vr.height <= 0) throw "image too small";
-
-	const m = this.minMargin();
-	const [maxW, maxH] = [vr.width  - m * 2, vr.height - m * 2];
+	if (!img.classList.contains("rotpuzzle-target"))
+		vr = clip(scrBox(), vr);
+	this.viewPos = [vr.left + window.scrollX, vr.top + window.scrollY];
+	this.bdW = this.viewW = vr.width;
+	this.bdH = this.viewH = vr.height;
+	this.imgSz = [geom.imgBox.width, geom.imgBox.height];
+	this.imgOffset = [geom.imgBox.left - vr.left,
+			  geom.imgBox.top  - vr.top];
+	this.minZoom = 1;
+}
+loPcs(w, h, division) {
+	const m = min(w, h) * this.marginRatio();
+	const [maxW, maxH] = [w - m * 2, h - m * 2];
 	if (division) {
 		this.layoutShape(maxW, maxH, division);
 		if (this.sz < 10) throw "image too small";
 	} else {
 		this.resize(maxW, maxH);
 	}
-	this.areaX = (vr.width  - this.areaW) / 2;
-	this.areaY = (vr.height - this.areaH) / 2;
-	this.imgOffset = [this.imgBox.left - vr.left,
-			  this.imgBox.top  - vr.top];
+	this.areaX = (w - this.areaW) / 2;
+	this.areaY = (h - this.areaH) / 2;
 }
 imgPos(x, y) {
 	const [ix, iy] = this.imgOffset;
-	return [ix - x, iy - y, this.imgBox.width, this.imgBox.height];
+	return [ix - x, iy - y, ...this.imgSz];
 }
 setPiecePos(p, pos) {
 	const [col, row] = pos;
@@ -877,14 +883,13 @@ setAdj(slots) {
 		}
 	}
 }
-viewBox() { return this.vBox; };
 pieceSz() { return this.sz + OVLAP_PX * 2; };
 };
 class Square extends Layout {
 constructor() { super(); this.N = 4; }
 layoutShape(w, h, division) {
-	const short = Math.min(w, h);
-	const long  = Math.max(w, h);
+	const short = min(w, h);
+	const long  = max(w, h);
 	const sz = short / division;
 	const longCount = Math.floor(long / sz);
 	const areaShort = sz * division;
@@ -905,7 +910,7 @@ layoutShape(w, h, division) {
 	this.vStep = sz;
 }
 resize(w, h) {
-	const sz = Math.min(w / this.cols, h / this.rows);
+	const sz = min(w / this.cols, h / this.rows);
 	this.areaW = this.cols * sz;
 	this.areaH = this.rows * sz;
 	this.sz = sz;
@@ -916,15 +921,14 @@ resize(w, h) {
 		for (let col = 0; col < this.cols; col++)
 			yield [col, row];
 }
-minMargin() {
-	const short = Math.min(this.vBox.width, this.vBox.height);
-	return short * SQUARE_MARGIN_RATIO;
+marginRatio() {
+	return SQUARE_MARGIN_RATIO;
 }
 getOtherPuzzle() { return [6, "⬡"]; }
 dirToDelta(dir) { return squareDirs[dir]; }
 shapePts() { return squarePts; }
 wallOffsets() { return squareWallOffsets; }
-mkPieceShape(x, y, sz) { return mkdiv(x, y, sz, sz); }
+mkPieceShape(parent, x, y, sz) { return mkdiv(parent, x, y, sz, sz); }
 edgeVecCoeff() { return 0.5; }
 }
 class Hex extends Layout{
@@ -934,16 +938,15 @@ dirToDelta(dir) { return hexDirs[dir]; }
 shapePts() { return hexPts; }
 wallOffsets() { return hexWallOffsets; }
 edgeVecCoeff() { return 1; }
-minMargin() {
-	const short = Math.min(this.vBox.width, this.vBox.height);
-	return short * HEX_MARGIN_RATIO;
+marginRatio() {
+	return HEX_MARGIN_RATIO;
 }
 layoutShape(w, h, division) {
 	this.vRatio = 2 / Math.sqrt(3);
 	const hSz = w / (division + 0.5);
 	const vRep = h / (division + 1/3);
 	const vSz = vRep * 4/3 / this.vRatio;
-	let sz = Math.min(hSz, vSz);
+	let sz = min(hSz, vSz);
 	const diam = sz * this.vRatio;
 	const rep = diam * 3/4;
 	if (hSz < vSz) {
@@ -967,7 +970,7 @@ resize(w, h) {
 	const hSz = w / (this.cols + 0.5);
 	const vRep = h / (this.rows + 1/3);
 	const vSz = vRep * 4/3 / this.vRatio;
-	const sz = Math.min(hSz, vSz);
+	const sz = min(hSz, vSz);
 	this.setSz(sz);
 }
 *genPiecePositions() {
@@ -978,11 +981,11 @@ resize(w, h) {
 		}
 	}
 }
-mkPieceShape(x, y, sz) {
+mkPieceShape(parent, x, y, sz) {
 	const w = sz;
 	const h = sz * this.vRatio;
 	const path = toPath(this.clipPoints(w, h));
-	const node = mkdiv(x, y, w, h, {
+	const node = mkdiv(parent, x, y, w, h, {
 		clipPath: `polygon(${path})`,
 	});
 	return node;
@@ -1052,11 +1055,11 @@ const calcObjPos = (val, avail) => {
 };
 const calcObjFit = (rect, iw, ih, fit) => {
 	const scale = {
-		contain: Math.min(rect.width / iw, rect.height / ih),
-		cover:   Math.max(rect.width / iw, rect.height / ih),
+		contain: min(rect.width / iw, rect.height / ih),
+		cover:   max(rect.width / iw, rect.height / ih),
 		none: 1,
 		"scale-down":
-		  Math.min(1, Math.min(rect.width / iw, rect.height / ih))
+		  min(1, min(rect.width / iw, rect.height / ih))
 	}[fit];
 	if (scale) return { w: iw * scale, h: ih * scale };
 	return { w: rect.width, h: rect.height };
@@ -1076,7 +1079,7 @@ const getXRenderBox = (renderer, iw, ih) => {
 	const cs = getCS(renderer);
 	if (cs.backgroundSize !== "cover")
 		return rr;
-	const scale = Math.max(rr.width / iw, rr.height / ih);
+	const scale = max(rr.width / iw, rr.height / ih);
 	const width = iw * scale;
 	const height = ih * scale;
 	const pos = cs.backgroundPosition.trim().split(/\s+/);
@@ -1138,12 +1141,12 @@ const clipByParents = (img, rect) => {
 	return rect;
 };
 const clip = (rect1, rect2) => {
-	const l = Math.max(rect1.left, rect2.left);
-	const t = Math.max(rect1.top, rect2.top);
-	const r = Math.min(rect1.right, rect2.right);
-	const b = Math.min(rect1.bottom, rect2.bottom);
-	const w = Math.max(r - l, 0);
-        const h = Math.max(b - t, 0);
+	const l = max(rect1.left, rect2.left);
+	const t = max(rect1.top, rect2.top);
+	const r = min(rect1.right, rect2.right);
+	const b = min(rect1.bottom, rect2.bottom);
+	const w = max(r - l, 0);
+        const h = max(b - t, 0);
 	return new DOMRect(l, t, w, h);
 };
 const scrBox = () => {
@@ -1173,7 +1176,8 @@ const findLargestImg = () => {
 	}
 	return largest;
 };
-const hook = (el, ev, cb, opt) => { el.addEventListener(ev, cb, opt); };
+const hook = (el, ev, cb, opt) => el.addEventListener(ev, cb, opt);
+const unhook = (el, ev, cb) => el.removeEventListener(ev, cb);
 const hookTransition = (el, cb) => {
 	for (const e of ["transitionend", "transitioncancel"])
 		hook(el, e, cb);
@@ -1193,14 +1197,13 @@ const flashNode = (node, parent, { col=FLASH_COL,
 				   cb=null }={}) => {
 	const x = node === parent ? "0px" : node.style.left;
 	const y = node === parent ? "0px" : node.style.top;
-	const el = mkdiv(x, y, node.style.width, node.style.height, {
+	const el = mkdiv(parent, x, y, node.style.width, node.style.height, {
 		background: col,
 		pointerEvents: "none",
 		opacity: begOpacity,
 		zIndex: BIG_Z,
 		clipPath: node.style.clipPath,
 	});
-	parent.appendChild(el);
 	kickFlash(el, t);
 	hookTransition(el, () => {
 		if (cb) cb();
@@ -1213,14 +1216,13 @@ const kickFlash = (el, t) => {
 	hookTransition(el, () => el.remove());
 };
 const mkText = (text, w, h, col) => {
-	let sz = Math.min(w, h);
-	const div = mkdiv(0, 0, null, null, {
+	let sz = min(w, h);
+	const div = mkdiv(document.body, 0, 0, null, null, {
 		fontFamily: "sans-serif",
 		fontSize: px(sz),
 		color: col,
 		whiteSpace: "nowrap" });
 	div.textContent = text;
-	document.body.appendChild(div);
 	while ((div.scrollWidth > w || div.scrollHeight > h) && sz > 1) {
 		sz -= 1;
 		div.style.fontSize = px(sz);
@@ -1229,9 +1231,8 @@ const mkText = (text, w, h, col) => {
 	return div;
 };
 const clearOld = () => {
-	const oldRoots = document.querySelectorAll(".rotpuzzle-root");
-	for (const root of oldRoots)
-		root.remove();
+	document.querySelectorAll(".rotpuzzle-root")
+		.forEach(el => el.remove());
 };
 const adjPiece = (p, dir) => {
 	return p.slot.nbors[dir]?.piece ?? null;
@@ -1248,20 +1249,26 @@ const px1 = val => {
 const px = (...vals) => {
 	return vals.map(px1).join(" ");
 };
-const mkdiv = (x, y, w, h, style={}) => {
+const mkdiv = (parent, x, y, w, h, style={}) => {
 	const el = document.createElement("div");
 	Object.assign(el.style, {
 		position: "absolute",
 		left: px(x), top: px(y),
 		width: px(w), height: px(h) });
 	Object.assign(el.style, style);
+	parent.appendChild(el);
 	return el;
 };
+const addStyle = (el, params) => { Object.assign(el.style, params); };
 const getBBox = el => { return el.getBoundingClientRect(); };
 const getCS = getComputedStyle;
+const docSz = () => [ document.documentElement.clientWidth,
+		      document.documentElement.clientHeight ];
 const mod = (m, n) => {
 	return ((m % n) + n) % n;
 };
+const max = Math.max;
+const min = Math.min;
 const toPath = (pts) => {
 	return pts.map(([x, y]) => `${x}px ${y}px`).join(',');
 };
@@ -1274,8 +1281,8 @@ const newCfg = (ovwriteCfg={}) => {
 	Object.assign(cfg, ovwriteCfg);
 	return cfg;
 };
-const runPuzzle = (img, cfg, frame) => {
-	const puzzle = new Puzzle(img, cfg, frame);
+const runPuzzle = (img, cfg) => {
+	const puzzle = new Puzzle(img, cfg);
 	try {
 		puzzle.startUI();
 	} catch (e) {
