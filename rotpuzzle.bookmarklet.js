@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.11';
+javascript:(()=>{const VERSION='0.12';
 
 const DFLT_SHAPE = 6;
 const DFLT_DIVISION = 6;
@@ -539,7 +539,7 @@ splitDFS(p, grp, newGrp) {
 }
 warnBd() {
 	const cs = getCS(this.bd);
-	const el = mkdiv(this.root, 0, 0, cs.width, cs.height, {
+	const el = mkdiv(this.bd, 0, 0, cs.width, cs.height, {
 		backgroundColor: WARN_COL,
 		zIndex: BD_WARN_Z,
 		opacity: WARN_OPACITY,
