@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.12';
+javascript:(()=>{const VERSION='0.13';
 
 const DFLT_SHAPE = 6;
 const DFLT_DIVISION = 6;
@@ -465,20 +465,6 @@ randomRotate(p) {
 		p.rot -= dir * 2;
 	p.rotated = false;
 }
-swapPieces(a, b) {
-	const a_slot = a.slot;
-	this.setPieceSlot(a, b.slot);
-	this.setPieceSlot(b, a_slot);
-	if (!b.rotated || this.isOk(b)) {
-		const dir = Math.random() < 0.5 ? -1 : 1;
-		b.rot += dir;
-		if (this.isOk(b))
-			b.rot -= dir * 2;
-		b.rotated = false;
-	}
-	this.raisePieces([b]);
-	this.animatePiece(b);
-}
 isAlive(p) {
 	return p.alive;
 }
@@ -491,9 +477,10 @@ chkOk(p) {
 	flashNode(p.el, this.bd);
 	this.addHist(p);
 	this.clearPiece(p);
+	let cb = () => this.closeUI();
 	if (this.alives.length === 0)
 		flashNode(this.bd, this.bd,
-			  { t: BD_FLASH_T, cb: ()=>this.closeUI() });
+			  { t: BD_FLASH_T, cb });
 }
 chkJoin(p) {
 	if (!this.curGrp.has(p)) return;

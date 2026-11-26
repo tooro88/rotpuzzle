@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.12';
+javascript:(()=>{const VERSION='0.13';
 /* cut-from */
 const DEV_VERSION = true;
 /* cut-to */
@@ -45,7 +45,8 @@ const WALL_FLASH_MULT = 2;
 const TOUCH_FONT_SIZE = "24px";
 const FONT_SIZE = "18px";
 /* cut-from */
-const PAN_THRESH_RATIO = 0.15;
+const ZOOM_RATE = 1.1;
+const PAN_MARGIN = 50;
 /* cut-to */
 
 const MAX_PIECES = 9999;
@@ -185,6 +186,7 @@ setupZoom() {
 	this.autoFit = this.lo.autoFit;
 	this.img.parentNode.insertBefore(this.root, this.img);
 	this.zoom = this.lo.minZoom;
+	this.zoomLv = 0;
 	addStyle(this.root, {
 		overflow: "hidden",
 		position: "relative",
@@ -196,8 +198,6 @@ setupZoom() {
 	addStyle(this.bd, {
 		zoom: this.zoom,
 	});
-	this.bdX = 0;
-	this.bdY = 0;
 	if (this.orient) {
 		const exH = (this.lo.rotH - this.lo.rotW) / 2;
 		const margin = exH > 0 ? [0, exH] : [-exH, 0];
@@ -211,7 +211,10 @@ setupZoom() {
 	}
 	this.img.style.display = "none";
 	hook(this.bd, "wheel", e => this.onWheel(e), {passive: false});
-	hook(this.bd, "mousemove", e => this.onMove(e));
+	hook(this.root, "mousemove", e => this.onMove(e));
+	[this.bdX, this.bdY] = this.bdPos();
+	this.calcPan();
+	this.jumpBd();
 }
 /* cut-to */
 showAnswer() {
@@ -599,20 +602,6 @@ randomRotate(p) {
 		p.rot -= dir * 2;
 	p.rotated = false;
 }
-swapPieces(a, b) {
-	const a_slot = a.slot;
-	this.setPieceSlot(a, b.slot);
-	this.setPieceSlot(b, a_slot);
-	if (!b.rotated || this.isOk(b)) {
-		const dir = Math.random() < 0.5 ? -1 : 1;
-		b.rot += dir;
-		if (this.isOk(b))
-			b.rot -= dir * 2;
-		b.rotated = false;
-	}
-	this.raisePieces([b]);
-	this.animatePiece(b);
-}
 isAlive(p) {
 	return p.alive;
 }
@@ -625,9 +614,13 @@ chkOk(p) {
 	flashNode(p.el, this.bd);
 	this.addHist(p);
 	this.clearPiece(p);
+	let cb = () => this.closeUI();
+/* cut-from */
+	cb = null;
+/* cut-to */
 	if (this.alives.length === 0)
 		flashNode(this.bd, this.bd,
-			  { t: BD_FLASH_T, cb: ()=>this.closeUI() });
+			  { t: BD_FLASH_T, cb });
 }
 chkJoin(p) {
 	// どかされたピースのtransitionendで来た場合は連結判定をしない。
@@ -922,29 +915,50 @@ chgDivision(delta) {
 	}
 }
 /* cut-from */
-onMove(e) { // root内マウス位置に応じてbdをパンさせる。
-	const [ex, ey] = this.tr(e.clientX, e.clientY);
-	// x, y はroot内位置(0..1)
-	const [x, y] = [ex / this.lo.rotW, ey / this.lo.rotH];
-	// root中央のパン領域サイズ(0..1)
-	const panWidth = 1 - 2 * PAN_THRESH_RATIO;
-	// panX, panY: パン位置(0が左端、1が右端)
-	const panX = clamp((x - PAN_THRESH_RATIO) / panWidth, 0, 1);
-	const panY = clamp((y - PAN_THRESH_RATIO) / panWidth, 0, 1);
-	const w = this.lo.rotW / this.zoom - this.lo.bdW;
-	const h = this.lo.rotH / this.zoom - this.lo.bdH;
-	if (w < 0)
-		this.bdX = w * panX;
-	if (h < 0)
-		this.bdY = h * panY;
-	this.jumpBd();
+bdPos() {
+	const z = this.zoom;
+	return [(this.lo.rotW / z - this.lo.bdW) / 2,
+		(this.lo.rotH / z - this.lo.bdH) / 2];
 }
 onWheel(e) {
 	e.preventDefault();
 	const oz = this.zoom;
-	let nz = oz * (e.deltaY < 0 ? 1.1 : 1 / 1.1);
-	this.zoom = max(this.lo.minZoom, nz);
+	const delta = e.deltaY < 0 ? +1 : -1;
+	this.zoomLv = max(0, this.zoomLv + delta);
+	this.zoom = this.lo.minZoom * ZOOM_RATE ** this.zoomLv;
+	this.calcPan();
 	this.onMove(e);
+	this.jumpBd();
+}
+calcPan() {
+	if (this.zoomLv === 0) {
+		this.panSpeed = this.maxPanX = this.maxPanY = 0;
+	} else if (this.lo.bdH * this.lo.rotW > this.lo.bdW * this.lo.rotH) {
+		// 画像が画面より縦長。枠サイズを画像の縦幅に合わせる。
+		// scSz: 画面内のパン領域の幅。
+		const scSz = this.lo.rotH - PAN_MARGIN * 2;
+		const panSz = this.lo.bdH - scSz / this.zoom;
+		this.panSpeed = panSz / scSz;
+		this.maxPanY = scSz / 2;
+		this.maxPanX = this.maxPanY * this.lo.bdW / this.lo.bdH
+	} else {
+		// 画像が画面より横長。枠サイズを画像の横幅に合わせる。
+		const scSz = this.lo.rotW - PAN_MARGIN * 2;
+		const panSz = this.lo.bdW - scSz / this.zoom;
+		this.panSpeed = panSz / scSz;
+		this.maxPanX = scSz / 2;
+		this.maxPanY = this.maxPanX * this.lo.bdH / this.lo.bdW
+	}
+}
+onMove(e) { // root内マウス位置に応じてbdをパンさせる。
+	const [ex, ey] = this.tr(e.clientX, e.clientY);
+	let [dx, dy] = [this.lo.rotW / 2 - ex, this.lo.rotH / 2 - ey];
+	dx = clamp(dx, -this.maxPanX, this.maxPanX);
+	dy = clamp(dy, -this.maxPanY, this.maxPanY);
+	const sp = this.panSpeed;
+	const [cx, cy] = this.bdPos();
+	this.bdX = cx + sp * dx;
+	this.bdY = cy + sp * dy;
 	this.jumpBd();
 }
 jumpBd() {
