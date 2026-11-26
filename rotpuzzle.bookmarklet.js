@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.13';
+javascript:(()=>{const VERSION='0.14';
 
 const DFLT_SHAPE = 6;
 const DFLT_DIVISION = 6;

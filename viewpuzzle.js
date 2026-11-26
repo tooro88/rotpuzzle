@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.13';
+javascript:(()=>{const VERSION='0.14';
 /* cut-from */
 const DEV_VERSION = true;
 /* cut-to */
@@ -211,7 +211,7 @@ setupZoom() {
 	}
 	this.img.style.display = "none";
 	hook(this.bd, "wheel", e => this.onWheel(e), {passive: false});
-	hook(this.root, "mousemove", e => this.onMove(e));
+	hook(this.bd, "pointermove", e => this.onMove(e));
 	[this.bdX, this.bdY] = this.bdPos();
 	this.calcPan();
 	this.jumpBd();
