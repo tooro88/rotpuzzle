@@ -1,4 +1,4 @@
-javascript:(()=>{const VERSION='0.14';
+javascript:(()=>{const VERSION='0.15';
 /* cut-from */
 const DEV_VERSION = true;
 /* cut-to */
@@ -65,7 +65,7 @@ const squarePts = [ [-1, -1], [1, -1], [1, 1], [-1, 1] ];
 const hexPts = [[0, -1], [1, -0.5], [1, 0.5], [0, 1], [-1, 0.5], [-1, -0.5]];
 const squareDirs = [ [0, -1], [1, 0], [0, 1], [-1, 0] ];
 const hexDirs = [[ 0.5, -1], [1, 0], [0.5, 1], [-0.5, 1], [-1, 0], [-0.5, -1]];
-const ptrEvs = ("mousedown|mouseup|click|dblclick|pointermove|pointercancel|"
+const ptrEvs = ("mousedown|mouseup|click|dblclick|pointercancel|"
 		+ "contextmenu|pointerdown|pointerup").split("|");
 
 class Puzzle {
@@ -147,7 +147,11 @@ mkRoot() {
 	// 割は無しで、rootの下に敷かれるだけ。autoFit有りの場合、
 	// rotation対象。
 	const lo = this.lo;
-	const root = mkdiv(document.body, ...lo.viewPos, lo.viewW, lo.viewH);
+	const root = mkdiv(document.body, ...lo.viewPos, lo.viewW, lo.viewH, {
+		userSelect: "none",
+		// 古いiPadではuserSelectが効かない。
+		"-webkit-user-select": "none",
+	});
 	const [ix, iy, iw, ih] = this.lo.imgPos(0, 0);
 	const url = this.img.currentSrc;
 	// bd: ピースが置かれるdiv。ピース外とピース除去後の正解画像を
@@ -159,9 +163,6 @@ mkRoot() {
 		backgroundPosition: px(ix, iy),
 		zIndex: BIG_Z,
 		display: "block",
-		userSelect: "none",
-		// 古いiPadではuserSelectが効かない。
-		"-webkit-user-select": "none",
 	});
 	root.className = "rotpuzzle-root";
 	ignoreEvs(bd, ptrEvs);
@@ -212,6 +213,7 @@ setupZoom() {
 	this.img.style.display = "none";
 	hook(this.bd, "wheel", e => this.onWheel(e), {passive: false});
 	hook(this.bd, "pointermove", e => this.onMove(e));
+	hook(this.root, "pointermove", e => this.onMove(e));
 	[this.bdX, this.bdY] = this.bdPos();
 	this.calcPan();
 	this.jumpBd();
